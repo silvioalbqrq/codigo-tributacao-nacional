@@ -71,6 +71,18 @@ input[type=search]:focus,select:focus{outline:none;border-color:var(--blue);box-
 .chain{font-size:.82rem;color:#334155;display:grid;gap:4px;margin:.5rem 0 1rem}
 .chain li{margin-left:1.1rem}
 .rel{display:flex;gap:6px;flex-wrap:wrap;margin-top:.4rem}
+#corr-list{max-height:440px;overflow-y:auto}
+.corr-item{margin-top:1rem}.corr-item:first-child{margin-top:0}
+#corr-card{scroll-margin-top:84px}
+.corr-item{border-radius:10px;padding:6px 8px;scroll-margin-top:6px}
+.corr-item.hl{outline:2px solid var(--emerald);background:var(--emerald-soft)}
+.corr-item h3{font-size:.85rem;color:var(--navy)}
+.corr-head{font:inherit;font-weight:800;color:var(--navy);background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.corr-head:hover{text-decoration:underline}
+.btn-topo{position:fixed;right:18px;bottom:18px;z-index:60;background:var(--blue);color:#fff;border:0;border-radius:999px;padding:10px 16px;font:inherit;font-weight:800;font-size:.82rem;box-shadow:0 8px 20px -6px rgba(11,31,58,.45);cursor:pointer}
+.btn-topo:hover{background:var(--blue-dark)}
+.corr-item ul{margin:.35rem 0 0 1.15rem;font-size:.82rem;color:#334155;display:grid;gap:2px}
+.corr-item code{font-family:ui-monospace,monospace;font-weight:700;color:var(--blue-dark)}
 .note{font-size:.78rem;color:var(--muted);margin-top:.8rem;padding-top:.65rem;border-top:1px dashed var(--line)}
 kbd{font-family:ui-monospace,monospace;background:#eef2f7;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:.78em}
 .footer{background:var(--navy);color:rgba(255,255,255,.7);padding:26px 0 22px;font-size:13px;margin-top:44px}
@@ -124,7 +136,7 @@ kbd{font-family:ui-monospace,monospace;background:#eef2f7;border:1px solid var(-
           <button class="btn" type="submit">Buscar</button>
           <button class="btn btn-ghost" type="button" id="limpar">Limpar</button>
         </div>
-        <p class="hint" id="dica">Aceita código com ou sem pontos e zeros (<kbd>10101</kbd>, <kbd>010101</kbd>, <kbd>01.01.01</kbd>) e palavras da atividade, sem acento.</p>
+        <p class="hint" id="dica">Aceita código com ou sem pontos e zeros (<kbd>10101</kbd>, <kbd>010101</kbd>, <kbd>01.01.01</kbd>) e palavras da atividade, sem acento. Pesquisando por um item/subitem da LC 116 (<kbd>01</kbd>, <kbd>0101</kbd>, <kbd>01.01</kbd>) ou pela sua atividade, a seção de correlação abaixo mostra os respectivos subitens NBS (código + descrição).</p>
       </form>
       <div class="examples no-print">Exemplos:
         <button class="chip" type="button" data-q="010101">010101</button>
@@ -135,6 +147,14 @@ kbd{font-family:ui-monospace,monospace;background:#eef2f7;border:1px solid var(-
       <p class="count" id="count" role="status" aria-live="polite"></p>
       <div class="results" id="results"></div>
       <noscript><p class="empty">Ative o JavaScript para consultar — ou abra o arquivo <strong>dados.js</strong>, que contém a base completa.</p></noscript>
+    </div>
+  </section>
+
+  <section class="card" id="corr-card" aria-labelledby="tit-corr" hidden>
+    <div class="card-header">🔗 <span id="tit-corr">Item pesquisado → subitens NBS (Anexo VIII)</span></div>
+    <div class="card-body">
+      <div id="corr-list"></div>
+      <p class="note">Subitens correlatos (código NBS + descrição) do item/subitem da LC 116 pesquisado, conforme a Tabela de Correlação do Anexo VIII (v01.02.00).</p>
     </div>
   </section>
 
@@ -188,7 +208,10 @@ kbd{font-family:ui-monospace,monospace;background:#eef2f7;border:1px solid var(-
   </div>
 </footer>
 
+<button id="topo" class="btn-topo no-print" type="button" aria-label="Voltar ao topo para nova pesquisa" hidden>↑ Topo</button>
+
 <script src="dados.js"></script>
+<script src="correlacao.js"></script>
 <script>
 (function(){
 "use strict";
@@ -202,6 +225,12 @@ var data=(window.TRIBUTACAO||[]).map(function(r){
 });
 var byKey={}; // "item|sub|desd" -> linha (para hierarquia)
 data.forEach(function(r){byKey[r.item+"|"+r.sub+"|"+r.desd]=r;});
+// Anexo VIII: colunas 1-2 (item/subitem LC 116 + descrição) -> subitens NBS (código + descrição)
+var corr=(window.CORRELACAO||[]).map(function(r){
+  return {item:r[0],itemDesc:r[1],nbs:r[2],desc:r[3],nItemDesc:norm(r[1])};
+});
+var byItem={}, itemDescs={};
+corr.forEach(function(c){(byItem[c.item]=byItem[c.item]||[]).push(c); itemDescs[c.item]=c.itemDesc;});
 
 var $=function(id){return document.getElementById(id);};
 var qEl=$("q"), resEl=$("results"), countEl=$("count");
@@ -235,6 +264,70 @@ function buscar(){
   var vistos={}, unicos=[];
   out.forEach(function(r){ var chave=r.ndesc.trim(); if(!vistos[chave]){ vistos[chave]=1; unicos.push(r); } });
   render(unicos);
+  buscarCorr();
+}
+// Clique no item localizado: rola direto ao card "Item pesquisado" e destaca o grupo do subitem
+function irParaCorr(chave){
+  var card=$("corr-card");
+  if(card.hidden) return false;
+  var alvo=null;
+  $("corr-list").querySelectorAll(".corr-item").forEach(function(b){
+    b.classList.remove("hl");
+    if(b.getAttribute("data-item")===chave) alvo=b;
+  });
+  if(!alvo) return false;
+  alvo.classList.add("hl"); // destaque fica ate a proxima busca/clique
+  card.scrollIntoView({behavior:"smooth",block:"start"});
+  var list=$("corr-list");
+  if(list.getBoundingClientRect && alvo.getBoundingClientRect){
+    list.scrollTop += (alvo.getBoundingClientRect().top - list.getBoundingClientRect().top) - 4;
+  }
+  return true;
+}
+// Item (01) ou subitem (01.01) LC 116, ou atividade das colunas 1-2 -> respectivos subitens NBS
+function buscarCorr(){
+  var raw=qEl.value.trim(), card=$("corr-card"), list=$("corr-list");
+  list.textContent="";
+  if(!raw){ card.hidden=true; return; }
+  var mItem=/^(\d{1,2})$/.exec(raw), mSub=/^(\d+(?:\.\d+)+)$/.exec(raw), mDig=/^(\d{3,4}|\d{6})$/.exec(raw);
+  var wantItem=mItem?pad2(+mItem[1]):null;
+  var wantSub=mSub?mSub[1].split(".").map(function(p){return pad2(+p);}).join(".")
+    :(mDig?(mDig[1].length===6?mDig[1].slice(0,2)+"."+mDig[1].slice(2,4)+"."+mDig[1].slice(4)
+                             :(mDig[1].length===4?pad2(+mDig[1].slice(0,2))+"."+pad2(+mDig[1].slice(2))
+                                                  :pad2(+mDig[1][0])+"."+pad2(+mDig[1].slice(1)))):null);
+  var toks=norm(raw).split(/\s+/).filter(Boolean);
+  var matched=Object.keys(itemDescs).filter(function(it){
+    if(wantSub) return it===wantSub || it.indexOf(wantSub+".")===0;
+    if(wantItem) return it.split(".")[0]===wantItem;
+    return toks.length>0 && toks.every(function(t){return norm(itemDescs[it]).indexOf(t)>=0;});
+  }).sort();
+  if(!matched.length){ card.hidden=true; return; }
+  card.hidden=false;
+  var MAXG=20;
+  matched.slice(0,MAXG).forEach(function(it){
+    var box=document.createElement("div"); box.className="corr-item"; box.setAttribute("data-item",it);
+    var h=document.createElement("h3");
+    var hb=document.createElement("button"); hb.type="button"; hb.className="corr-head";
+    hb.textContent=it+" — "+itemDescs[it];
+    hb.addEventListener("click",function(){irParaCorr(it);});
+    h.appendChild(hb); box.appendChild(h);
+    var ul=document.createElement("ul");
+    byItem[it].forEach(function(c){
+      var li=document.createElement("li");
+      if(!c.nbs){ li.textContent="Nenhum subitem NBS para este item nesta planilha."; }
+      else{
+        var code=document.createElement("code"); code.textContent=c.nbs;
+        li.append(code, document.createTextNode(" — "+c.desc));
+      }
+      ul.appendChild(li);
+    });
+    box.appendChild(ul); list.appendChild(box);
+  });
+  if(matched.length>MAXG){
+    var p=document.createElement("p"); p.className="count";
+    p.textContent="Mostrando "+MAXG+" de "+matched.length+" itens — refine a busca (ex.: 01.01).";
+    list.appendChild(p);
+  }
 }
 function render(lista){
   resEl.textContent="";
@@ -283,7 +376,7 @@ function mostrar(r,focar){
   } else box.hidden=true;
   resEl.querySelectorAll(".result").forEach(function(el){el.removeAttribute("aria-current");});
   history.replaceState(null,"","#"+(r.cod||("g"+r.item+"-"+r.sub)));
-  if(focar) $("detalhe").scrollIntoView({behavior:"smooth",block:"nearest"});
+  if(focar && !irParaCorr(pad2(r.item)+"."+pad2(r.sub))) $("detalhe").scrollIntoView({behavior:"smooth",block:"nearest"});
   $("copiar").onclick=function(){
     var txt=r.cod?(r.cod+" ("+fmt(r.cod)+") — "+r.desc):r.desc;
     var done=function(){ $("copiado").textContent="Copiado: "+txt; };
@@ -313,6 +406,15 @@ document.querySelectorAll("[data-copy]").forEach(function(btn){
     var done=function(){var o=btn.textContent;btn.textContent="Copiado!";setTimeout(function(){btn.textContent=o;},1500);};
     if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done,function(){});
   });
+});
+// Botão voltar ao topo: após pesquisar/achar, volta à busca sem rolar manualmente
+var topoBtn=$("topo");
+function syncTopo(){ topoBtn.hidden = window.scrollY < 300; }
+if(window.addEventListener) window.addEventListener("scroll",syncTopo,{passive:true});
+syncTopo();
+topoBtn.addEventListener("click",function(){
+  if(window.scrollTo) window.scrollTo({top:0,behavior:"smooth"});
+  qEl.focus({preventScroll:true});
 });
 document.querySelectorAll("[data-reveal]").forEach(function(link){
   link.addEventListener("click",function(e){
